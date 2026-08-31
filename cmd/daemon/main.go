@@ -37,8 +37,12 @@ func main() {
 	// always headless, so the flag has no effect here.
 	flag.Bool("hidden", false, "accepted for launch-arg parity; daemon is always headless")
 	storageFlag := flag.String("storage-dir", "", "storage/discovery directory (defaults to a writable dir near the exe)")
+	uiExe := flag.String("ui-exe", "", "path to gopeed.exe, used by the tray to open the window")
 	flag.Parse()
 	storageDir := resolveStorageDir(*storageFlag)
+	storageDirPath = storageDir
+	uiExeFlag = *uiExe
+	rememberUIExe(*uiExe)
 	cfg := &model.StartConfig{
 		Network: "tcp", Address: "127.0.0.1:0", Storage: model.StorageBolt,
 		StorageDir: storageDir, ApiToken: randomToken(),

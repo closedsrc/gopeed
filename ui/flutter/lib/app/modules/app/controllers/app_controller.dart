@@ -699,7 +699,13 @@ class AppController extends GetxController with WindowListener, TrayListener {
       launchAtStartup.setup(
           appName: packageInfo.appName,
           appPath: daemonPath,
-          args: ['--hidden', '--storage-dir', storageDir]);
+          args: [
+            '--hidden',
+            '--storage-dir',
+            storageDir,
+            '--ui-exe',
+            Platform.resolvedExecutable,
+          ]);
     } else {
       launchAtStartup.setup(
           appName: packageInfo.appName,

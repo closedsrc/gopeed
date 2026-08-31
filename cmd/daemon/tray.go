@@ -4,6 +4,7 @@ package main
 
 import (
 	_ "embed"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +13,6 @@ import (
 
 	"github.com/energye/systray"
 )
-
-const exeName = "gopeed.exe"
 
 //go:embed tray_icon.ico
 var trayIconBytes []byte
@@ -31,18 +30,28 @@ func trayIcon() []byte {
 }
 
 func openWindow() {
-	cmd := exec.Command(filepath.Join(executableDir(), exeName))
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0}
-	_ = cmd.Start()
+	launchUI()
 }
 
 // openWindowWithURL launches the UI with a gopeed: deep link (e.g. the create
 // popup). main.cpp's single-instance guard forwards the link to an existing
 // window if one is already open.
 func openWindowWithURL(url string) {
-	cmd := exec.Command(filepath.Join(executableDir(), exeName), url)
+	launchUI(url)
+}
+
+func launchUI(args ...string) {
+	exe := resolveUIExe()
+	if exe == "" {
+		log.Printf("cannot open window: %s not found near %s", uiExeName, executableDir())
+		return
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0}
-	_ = cmd.Start()
+	if err := cmd.Start(); err != nil {
+		log.Printf("cannot open window %s: %v", exe, err)
+	}
 }
 
 func onTrayReady() {

@@ -60,7 +60,14 @@ class LibgopeedBootNative implements LibgopeedBoot {
         } catch (_) {}
       }
       await Process.start(
-          daemonPath, ['--hidden', '--storage-dir', storageDir],
+          daemonPath,
+          [
+            '--hidden',
+            '--storage-dir',
+            storageDir,
+            '--ui-exe',
+            Platform.resolvedExecutable,
+          ],
           mode: ProcessStartMode.detached);
       for (var i = 0; i < 100 && info == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
