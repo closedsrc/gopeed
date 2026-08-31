@@ -42,14 +42,16 @@ class LibgopeedBootNative implements LibgopeedBoot {
     }
 
     // Windows: the download engine runs in the resident gopeed-daemon.exe, not
-    // in-process. The daemon exe ships as a Flutter asset; copy it next to
-    // gopeed.exe (same dir the daemon uses for its storage/daemon.json) and
-    // attach to it, spawning a new one only if none is already alive.
-    final daemonPath = await Util.homePathJoin(_daemonExecName);
+    // in-process. Install the bundled daemon exe into the (guaranteed-writable)
+    // storage dir, then attach to a running daemon or spawn one, pinning its
+    // storage dir explicitly so the UI and daemon never disagree on where
+    // daemon.json / the download DB live.
+    final storageDir = Util.getStorageDir();
+    final daemonPath = path.join(storageDir, _daemonExecName);
     await Util.installAsset('assets/exec/$_daemonExecName', daemonPath,
         executable: true);
 
-    final infoFile = File(path.join(Util.getStorageDir(), _daemonInfoFile));
+    final infoFile = File(path.join(storageDir, _daemonInfoFile));
     var info = await _readAliveDaemon(infoFile);
     if (info == null) {
       if (await infoFile.exists()) {
@@ -57,7 +59,8 @@ class LibgopeedBootNative implements LibgopeedBoot {
           await infoFile.delete();
         } catch (_) {}
       }
-      await Process.start(daemonPath, const ['--hidden'],
+      await Process.start(
+          daemonPath, ['--hidden', '--storage-dir', storageDir],
           mode: ProcessStartMode.detached);
       for (var i = 0; i < 100 && info == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));

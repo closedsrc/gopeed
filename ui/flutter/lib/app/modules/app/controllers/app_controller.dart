@@ -692,12 +692,14 @@ class AppController extends GetxController with WindowListener, TrayListener {
     }
     // On Windows, autostart launches the lightweight daemon (not the full UI)
     // so boot-time footprint stays at the ~tray baseline; the window is opened
-    // on demand from the daemon tray.
+    // on demand from the daemon tray. Pin the same storage dir the UI uses.
     if (Util.isWindows()) {
+      final storageDir = Util.getStorageDir();
+      final daemonPath = path.join(storageDir, 'gopeed-daemon.exe');
       launchAtStartup.setup(
           appName: packageInfo.appName,
-          appPath: await Util.homePathJoin('gopeed-daemon.exe'),
-          args: ['--hidden']);
+          appPath: daemonPath,
+          args: ['--hidden', '--storage-dir', storageDir]);
     } else {
       launchAtStartup.setup(
           appName: packageInfo.appName,

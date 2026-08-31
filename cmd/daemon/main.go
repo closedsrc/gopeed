@@ -36,9 +36,9 @@ func main() {
 	// --hidden is accepted for parity with the UI launch args; the daemon is
 	// always headless, so the flag has no effect here.
 	flag.Bool("hidden", false, "accepted for launch-arg parity; daemon is always headless")
+	storageFlag := flag.String("storage-dir", "", "storage/discovery directory (defaults to a writable dir near the exe)")
 	flag.Parse()
-	exeDir := executableDir()
-	storageDir := filepath.Join(exeDir, "storage")
+	storageDir := resolveStorageDir(*storageFlag)
 	cfg := &model.StartConfig{
 		Network: "tcp", Address: "127.0.0.1:0", Storage: model.StorageBolt,
 		StorageDir: storageDir, ApiToken: randomToken(),
@@ -71,6 +71,44 @@ func executableDir() string {
 		return "."
 	}
 	return filepath.Dir(exe)
+}
+
+// resolveStorageDir picks the storage/discovery directory. An explicit dir
+// (passed by the UI) always wins. Otherwise prefer <exeDir>\storage (portable)
+// and fall back to %LOCALAPPDATA%\Gopeed\storage when the exe dir is not
+// writable (e.g. installed under Program Files). Mirrors the UI's rule.
+func resolveStorageDir(explicit string) string {
+	if explicit != "" {
+		_ = os.MkdirAll(explicit, 0755)
+		return explicit
+	}
+	exeStorage := filepath.Join(executableDir(), "storage")
+	if dirWritable(exeStorage) {
+		return exeStorage
+	}
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		if cfg, err := os.UserConfigDir(); err == nil {
+			base = cfg
+		} else {
+			base = executableDir()
+		}
+	}
+	fallback := filepath.Join(base, "Gopeed", "storage")
+	_ = os.MkdirAll(fallback, 0755)
+	return fallback
+}
+
+func dirWritable(dir string) bool {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return false
+	}
+	probe := filepath.Join(dir, ".write_test")
+	if err := os.WriteFile(probe, []byte("ok"), 0644); err != nil {
+		return false
+	}
+	_ = os.Remove(probe)
+	return true
 }
 func randomToken() string {
 	b := make([]byte, 16)

@@ -54,8 +54,20 @@ class Util {
   static Future<void> initStorageDir() async {
     var storageDir = "";
     if (Util.isWindows()) {
-      storageDir =
+      // Prefer <exeDir>\storage (portable), but fall back to a per-user
+      // writable location when the exe lives somewhere non-writable such as
+      // Program Files (installer). The daemon resolves the same way, and the
+      // UI also passes this dir to it explicitly, so they always agree.
+      final exeStorage =
           path.join(File(Platform.resolvedExecutable).parent.path, "storage");
+      if (await _isDirWritable(exeStorage)) {
+        storageDir = exeStorage;
+      } else {
+        final localAppData = Platform.environment['LOCALAPPDATA'] ??
+            (await getApplicationSupportDirectory()).path;
+        storageDir = path.join(localAppData, 'Gopeed', 'storage');
+        await Directory(storageDir).create(recursive: true);
+      }
     } else if (!Util.isWeb()) {
       if (Util.isLinux()) {
         storageDir = File(Platform.resolvedExecutable).parent.path;
@@ -72,6 +84,18 @@ class Util {
       }
     }
     _storageDir = storageDir;
+  }
+
+  static Future<bool> _isDirWritable(String dir) async {
+    try {
+      await Directory(dir).create(recursive: true);
+      final probe = File(path.join(dir, ".write_test"));
+      await probe.writeAsString("ok");
+      await probe.delete();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static String getStorageDir() {
