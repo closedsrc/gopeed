@@ -52,6 +52,11 @@ func main() {
 	if err := writeDiscovery(infoPath, discoverInfo{Port: port, ApiToken: cfg.ApiToken, Pid: os.Getpid()}); err != nil {
 		log.Fatal(err)
 	}
+	// Host the browser-extension bridge so the extension works with only the
+	// daemon running. Non-fatal: the downloader still works without it.
+	if err := startExtHost(port, cfg.ApiToken); err != nil {
+		log.Printf("extension host bridge unavailable: %v", err)
+	}
 	go systray.Run(onTrayReady, onTrayExit)
 	log.Printf("gopeed daemon listening on 127.0.0.1:%d", port)
 	quit := make(chan os.Signal, 1)

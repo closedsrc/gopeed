@@ -358,6 +358,12 @@ class AppController extends GetxController with WindowListener, TrayListener {
     if (!Util.isDesktop()) {
       return;
     }
+    // On Windows the resident daemon hosts the browser-extension bridge
+    // (gopeed_host pipe), so the UI must not bind it too — otherwise the
+    // extension would only work while the window is open.
+    if (Util.isWindows()) {
+      return;
+    }
     try {
       await HostRpcService.instance.start(
         onCreate: (createTaskParams, silent) async {

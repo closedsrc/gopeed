@@ -36,6 +36,15 @@ func openWindow() {
 	_ = cmd.Start()
 }
 
+// openWindowWithURL launches the UI with a gopeed: deep link (e.g. the create
+// popup). main.cpp's single-instance guard forwards the link to an existing
+// window if one is already open.
+func openWindowWithURL(url string) {
+	cmd := exec.Command(filepath.Join(executableDir(), exeName), url)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0}
+	_ = cmd.Start()
+}
+
 func onTrayReady() {
 	systray.SetIcon(trayIcon())
 	systray.SetTitle("Gopeed")
