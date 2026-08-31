@@ -27,15 +27,27 @@ window frees all Flutter/GUI memory while the daemon stays at its tray baseline.
 
 ### 2. Flutter window is now a thin client on Windows
 `ui/flutter/lib/core/entry/libgopeed_boot_native.dart`:
-- On **Windows**, instead of `DynamicLibrary.open("libgopeed.dll")`, the boot
-  path spawns `gopeed-daemon.exe --hidden` (if not already running), waits for
-  `daemon.json`, and points the existing Dio REST client at
-  `127.0.0.1:<port>` with the token. `stop()` is a **no-op** on Windows so
-  closing the UI never kills the daemon.
+- On **Windows**, instead of `DynamicLibrary.open("libgopeed.dll")`, boot
+  installs the bundled `assets/exec/gopeed-daemon.exe` next to `gopeed.exe`
+  (the dir the daemon uses for `storage/`), then attaches to a running daemon
+  or spawns `gopeed-daemon.exe --hidden`. It reads `storage/daemon.json` and
+  points the existing Dio REST client at `127.0.0.1:<port>` with the token. A
+  stale discovery file is caught by a loopback liveness probe and the daemon is
+  respawned, so a crashed daemon never wedges the UI.
+- `stop()` is a **no-op** on Windows so closing the UI never kills the daemon.
 - macOS/Linux keep the original in-process FFI path unchanged.
 
+`app_controller.dart` also changes the Windows window lifecycle:
+- **Closing the window exits the Flutter process** (destroy, not hide-to-tray)
+  so all GUI memory is freed; downloads keep running in the daemon and the
+  window re-opens from the daemon tray.
+- The UI no longer draws its own Windows tray icon (the daemon owns it) — one
+  tray entry, not two.
+- Windows **autostart launches the daemon** (`gopeed-daemon.exe --hidden`), not
+  the full UI, so boot-time footprint stays at the tray baseline.
+
 Because the UI already talked to the engine over HTTP (`ui/flutter/lib/api/api.dart`),
-no API-call sites changed — only the transport wiring.
+no API-call sites changed — only the transport wiring and window lifecycle.
 
 ### 3. Build wiring
 `.github/workflows/build.yml` builds `gopeed-daemon.exe` into

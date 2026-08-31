@@ -136,6 +136,14 @@ class AppController extends GetxController with WindowListener, TrayListener {
 
   @override
   void onWindowClose() async {
+    // On Windows the resident daemon owns downloads and the tray, so closing
+    // the window fully exits the Flutter process to release its memory
+    // (re-opened later from the daemon tray). Other desktops keep the engine
+    // in-process, so there we hide to tray instead.
+    if (Util.isWindows()) {
+      windowManager.destroy();
+      return;
+    }
     final isPreventClose = await windowManager.isPreventClose();
     if (isPreventClose) {
       windowManager.hide();
@@ -270,9 +278,12 @@ class AppController extends GetxController with WindowListener, TrayListener {
     if (!Util.isDesktop()) {
       return;
     }
+    // On Windows the daemon process draws the tray icon, so the UI must not add
+    // a second one.
     if (Util.isWindows()) {
-      await trayManager.setIcon('assets/tray_icon/icon.ico');
-    } else if (Util.isMacos()) {
+      return;
+    }
+    if (Util.isMacos()) {
       await trayManager.setIcon('assets/tray_icon/icon_mac.png',
           isTemplate: true);
     } else if (Platform.environment.containsKey('FLATPAK_ID') ||
@@ -673,10 +684,20 @@ class AppController extends GetxController with WindowListener, TrayListener {
     if (!Util.isWindows() && !Util.isLinux()) {
       return;
     }
-    launchAtStartup.setup(
-        appName: packageInfo.appName,
-        appPath: Platform.resolvedExecutable,
-        args: ['--${StartupArgs.flagHidden}']);
+    // On Windows, autostart launches the lightweight daemon (not the full UI)
+    // so boot-time footprint stays at the ~tray baseline; the window is opened
+    // on demand from the daemon tray.
+    if (Util.isWindows()) {
+      launchAtStartup.setup(
+          appName: packageInfo.appName,
+          appPath: await Util.homePathJoin('gopeed-daemon.exe'),
+          args: ['--hidden']);
+    } else {
+      launchAtStartup.setup(
+          appName: packageInfo.appName,
+          appPath: Platform.resolvedExecutable,
+          args: ['--${StartupArgs.flagHidden}']);
+    }
     autoStartup.value = await launchAtStartup.isEnabled();
   }
 

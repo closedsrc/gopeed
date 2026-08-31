@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:path/path.dart' as path;
+
 import '../../util/util.dart';
 import '../common/libgopeed_channel.dart';
 import '../common/libgopeed_ffi.dart';
@@ -13,9 +15,11 @@ import '../libgopeed_boot.dart';
 
 LibgopeedBoot create() => LibgopeedBootNative();
 
+const _daemonExecName = 'gopeed-daemon.exe';
+const _daemonInfoFile = 'daemon.json';
+
 class LibgopeedBootNative implements LibgopeedBoot {
   LibgopeedInterface? _libgopeed;
-  Process? _daemon;
 
   LibgopeedBootNative() {
     if (Util.isDesktop() && !Platform.isWindows) {
@@ -37,18 +41,33 @@ class LibgopeedBootNative implements LibgopeedBoot {
       return _libgopeed!.start(cfg);
     }
 
-    final daemonPath = '${File(Platform.resolvedExecutable).parent.path}\\gopeed-daemon.exe';
-    final infoFile = File('${Util.getStorageDir()}\\daemon.json');
-    if (!infoFile.existsSync()) {
-      _daemon = await Process.start(daemonPath, const ['--hidden'], mode: ProcessStartMode.detached);
-      for (var i = 0; i < 50 && !infoFile.existsSync(); i++) {
+    // Windows: the download engine runs in the resident gopeed-daemon.exe, not
+    // in-process. The daemon exe ships as a Flutter asset; copy it next to
+    // gopeed.exe (same dir the daemon uses for its storage/daemon.json) and
+    // attach to it, spawning a new one only if none is already alive.
+    final daemonPath = await Util.homePathJoin(_daemonExecName);
+    await Util.installAsset('assets/exec/$_daemonExecName', daemonPath,
+        executable: true);
+
+    final infoFile = File(path.join(Util.getStorageDir(), _daemonInfoFile));
+    var info = await _readAliveDaemon(infoFile);
+    if (info == null) {
+      if (await infoFile.exists()) {
+        try {
+          await infoFile.delete();
+        } catch (_) {}
+      }
+      await Process.start(daemonPath, const ['--hidden'],
+          mode: ProcessStartMode.detached);
+      for (var i = 0; i < 100 && info == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        info = await _readAliveDaemon(infoFile);
       }
     }
-    if (!infoFile.existsSync()) {
-      throw StateError('Gopeed daemon did not start: $daemonPath');
+    if (info == null) {
+      throw StateError('Gopeed daemon failed to start: $daemonPath');
     }
-    final info = jsonDecode(await infoFile.readAsString()) as Map<String, dynamic>;
+
     final port = info['port'] as int;
     cfg.network = 'tcp';
     cfg.address = '127.0.0.1:$port';
@@ -56,13 +75,34 @@ class LibgopeedBootNative implements LibgopeedBoot {
     return port;
   }
 
+  /// Returns the daemon discovery info only if the file exists and the port is
+  /// actually accepting connections, so a stale file from a crashed daemon is
+  /// never trusted.
+  Future<Map<String, dynamic>?> _readAliveDaemon(File infoFile) async {
+    if (!await infoFile.exists()) return null;
+    Map<String, dynamic> info;
+    try {
+      info = jsonDecode(await infoFile.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+    final port = info['port'];
+    if (port is! int) return null;
+    try {
+      final socket = await Socket.connect('127.0.0.1', port,
+          timeout: const Duration(milliseconds: 500));
+      socket.destroy();
+      return info;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Future<void> stop() async {
-    if (Platform.isWindows) {
-      // Closing the UI must not stop the daemon; its tray owns the lifetime.
-      return;
-    }
+    // On Windows the daemon owns its own lifetime (tray "Exit"); closing the
+    // UI must not stop downloads, so this is intentionally a no-op there.
+    if (Platform.isWindows) return;
     await _libgopeed?.stop();
-    _daemon?.kill();
   }
 }
