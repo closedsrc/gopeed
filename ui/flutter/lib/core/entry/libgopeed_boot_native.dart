@@ -42,18 +42,17 @@ class LibgopeedBootNative implements LibgopeedBoot {
     }
 
     // Windows: the download engine runs in the resident gopeed-daemon.exe, not
-    // in-process. Install the bundled daemon exe into the (guaranteed-writable)
-    // storage dir, then attach to a running daemon or spawn one, pinning its
-    // storage dir explicitly so the UI and daemon never disagree on where
-    // daemon.json / the download DB live.
+    // in-process. Attach to a running daemon first (autostart keeps one alive
+    // across window sessions); only when none is alive do we (re)install the
+    // bundled daemon exe into the storage dir and spawn one. The write must
+    // never happen while a daemon is up: Windows locks a running exe's image,
+    // so the copy would throw a sharing violation and take the whole boot down.
     final storageDir = Util.getStorageDir();
     final daemonPath = path.join(storageDir, _daemonExecName);
-    await Util.installAsset('assets/exec/$_daemonExecName', daemonPath,
-        executable: true);
-
     final infoFile = File(path.join(storageDir, _daemonInfoFile));
     var info = await _readAliveDaemon(infoFile);
     if (info == null) {
+      await _installDaemonExe(daemonPath);
       if (await infoFile.exists()) {
         try {
           await infoFile.delete();
@@ -83,6 +82,24 @@ class LibgopeedBootNative implements LibgopeedBoot {
     cfg.address = '127.0.0.1:$port';
     cfg.apiToken = info['apiToken'] as String? ?? '';
     return port;
+  }
+
+  /// Installs the bundled daemon exe into the storage dir. Only called when no
+  /// live daemon is serving; a stale one (spawned at login but never able to
+  /// bind, e.g. a boot-time race) can still hold the exe lock, so on a sharing
+  /// violation we kill lingering daemon processes and retry once.
+  Future<void> _installDaemonExe(String daemonPath) async {
+    Future<void> install() => Util.installAsset(
+        'assets/exec/$_daemonExecName', daemonPath,
+        executable: true);
+    try {
+      await install();
+    } on FileSystemException catch (e) {
+      if (e.osError?.errorCode != 32) rethrow;
+      await Process.run('taskkill', ['/IM', _daemonExecName, '/F']);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await install();
+    }
   }
 
   /// Returns the daemon discovery info only if the file exists and the port is

@@ -224,6 +224,11 @@ class Util {
   }
 
   static Future<String> _md5File(File file) async {
-    return file.openRead().transform(md5).first.toString();
+    // Read + convert instead of streaming: when a Hash is used as a stream
+    // transformer it emits the digest as a raw byte List, whose toString is
+    // "[1, 2, ...]" — never equal to _md5's hex — so installAsset would
+    // rewrite identical targets on every boot (and fail when the target exe
+    // is running/locked on Windows).
+    return _md5(await file.readAsBytes());
   }
 }
